@@ -1,7 +1,15 @@
 from math import ceil
 
+from ..settings import BUSY_BUFFER_LOTS, BUSY_COMMUTE, FIELDS, RETURN_BUFFER_LOTS
 from ..tide_factors.contracts import Prepared
 from .contracts import Disposition, Draft
+
+SLOTS_FIELD = next(field.key for field in FIELDS if field.key == 'slots')
+
+
+def return_buffer(commute: float) -> int:
+    """归还缓冲：常态留 4 个空桩，换乘压力高时再多留 2 个。"""
+    return RETURN_BUFFER_LOTS + BUSY_BUFFER_LOTS * int(commute >= BUSY_COMMUTE)
 
 
 def interpret(resolved: Prepared, value: float, uncertainty: float) -> Draft:
@@ -18,8 +26,11 @@ def interpret(resolved: Prepared, value: float, uncertainty: float) -> Draft:
         return Draft(resolved,Disposition.BOOKED,qty,qty if minimum is None else minimum,
                      unit,priority,minutes,reason,resource)
 
+    # 空桩是补位的物理边界；读数缺失时补值等于编造可停位，须转人工核对。
+    if SLOTS_FIELD in resolved.missing:
+        return block('空桩读数缺失，无法确认可停边界，转人工核对')
     departures, arrivals, bikes, slots, rain, commute = resolved.raw
-    physical_spare = max(0, int(slots) - 4 - int(commute >= 63) * 2)
+    physical_spare = max(0, int(slots) - return_buffer(commute))
     if probe.window < 26 or physical_spare == 0:
         return block('现场停车边界或调度车会面窗口不足')
     shortage = min(physical_spare, max(0, ceil(value)))

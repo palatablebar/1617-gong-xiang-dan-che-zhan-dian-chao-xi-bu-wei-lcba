@@ -1,7 +1,11 @@
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from ..tide_factors.contracts import Prepared
+
+if TYPE_CHECKING:
+    from ..availability_eval.replay_benefit import Benefit
 
 
 class Disposition(StrEnum):
@@ -51,6 +55,7 @@ class Candidate:
     estimate: float | None
     range: tuple[float,float] | None
     explanations: tuple[tuple[str,float],...]
+    evidence: "Benefit | None" = None
 
 
 @dataclass(frozen=True, slots=True)

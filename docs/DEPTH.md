@@ -10,7 +10,7 @@ AI/ML / 传统ML · 中型
 | M2 | `trip_maturity` | 按可见时点冻结样本和结果 | `src/cyclefloat/trip_maturity/contracts.py` `src/cyclefloat/trip_maturity/revisions.py` `src/cyclefloat/trip_maturity/service.py` | `tests/test_trip_maturity.py` |
 | M3 | `tide_factors` | 形成训练与当班共用的领域特征 | `src/cyclefloat/tide_factors/contracts.py` `src/cyclefloat/tide_factors/indicators.py` `src/cyclefloat/tide_factors/service.py` | `tests/test_tide_factors.py` |
 | M4 | `station_neighbors` | 估计业务结果并输出本地归因 | `src/cyclefloat/station_neighbors/contracts.py` `src/cyclefloat/station_neighbors/estimator.py` `src/cyclefloat/station_neighbors/service.py` | `tests/test_station_neighbors.py` |
-| M5 | `availability_eval` | 逐窗校准并与历史基线比较 | `src/cyclefloat/availability_eval/contracts.py` `src/cyclefloat/availability_eval/calibration.py` `src/cyclefloat/availability_eval/service.py` | `tests/test_availability_eval.py` |
+| M5 | `availability_eval` | 逐窗校准、与历史基线比较，并用相近班次回放衡量补位收益 | `src/cyclefloat/availability_eval/contracts.py` `src/cyclefloat/availability_eval/calibration.py` `src/cyclefloat/availability_eval/replay_benefit.py` `src/cyclefloat/availability_eval/service.py` | `tests/test_availability_eval.py` `tests/test_replay_benefit.py` |
 | M6 | `trip_shift` | 识别缺测、未建档与分布变动 | `src/cyclefloat/trip_shift/contracts.py` `src/cyclefloat/trip_shift/distribution.py` `src/cyclefloat/trip_shift/service.py` | `tests/test_trip_shift.py` |
 | M7 | `reposition_plan` | 按业务规则锁定和分派资源 | `src/cyclefloat/reposition_plan/contracts.py` `src/cyclefloat/reposition_plan/domain.py` `src/cyclefloat/reposition_plan/service.py` | `tests/test_reposition_plan.py` |
 | M8 | `curb_manifest` | 按版本发布、导出、回查与对账 | `src/cyclefloat/curb_manifest/contracts.py` `src/cyclefloat/curb_manifest/storage.py` `src/cyclefloat/curb_manifest/service.py` | `tests/test_curb_manifest.py` |
@@ -29,3 +29,7 @@ AI/ML / 传统ML · 中型
 | TRAP-44 | 未建档片区会拒识，异常流量高时禁止发布 | `src/cyclefloat/trip_shift/service.py` | `tests/test_trip_shift.py::test_unseen_blocks_when_majority` |
 | TRAP-53 | 批中相邻样本不改变单条评分 | `src/cyclefloat/station_neighbors/service.py` | `tests/test_station_neighbors.py::test_point_invariance` |
 | TRAP-54 | 账簿参数变化会改变模型摘要并重算 | `src/cyclefloat/station_neighbors/service.py` | `tests/test_station_neighbors.py::test_fitted_signature_tracks_source` |
+| TRAP-55 | 回放特征冻结在回放截止，迟到修订不改写当时预测 | `src/cyclefloat/trip_maturity/service.py` | `tests/test_replay_benefit.py::test_late_revision_cannot_enter_replay_inputs` |
+| TRAP-56 | 回放证明补位减少多于闲置才优先，否则先补更稳的站 | `src/cyclefloat/reposition_plan/calendar.py` | `tests/test_replay_benefit.py::test_packing_puts_proven_benefit_before_flat_prediction` |
+| TRAP-57 | 空桩缺测转人工，不按中位数补可停位 | `src/cyclefloat/reposition_plan/domain.py` | `tests/test_replay_benefit.py::test_missing_slots_goes_manual` |
+| TRAP-58 | 空桩读数更新后旧预览失效，须重算才能签发 | `src/cyclefloat/api.py` | `tests/test_http_and_cli.py::test_slot_reading_update_invalidates_old_preview` |

@@ -1,6 +1,7 @@
 from collections import defaultdict
-from math import isfinite, sqrt
+from math import isfinite
 
+from ..reposition_plan.domain import return_buffer
 from ..settings import EXPOSURE_UNIT, FIELDS
 
 
@@ -21,10 +22,9 @@ def summarize(record: dict) -> dict:
     if any(fields[item.key] is None for item in FIELDS):
         return {'checks':[],'work':None,'exposure':None, 'work_label':None, 'status':'读数不全'}
     values = tuple(fields[item.key] for item in FIELDS)
-    window = record['window']
     prediction = record.get('estimate')
     departures,arrivals,bikes,slots,rain,commute = values
-    safety_lots=4+2*(commute>=63)
+    safety_lots=return_buffer(commute)
     available_lots=max(0,slots-safety_lots)
     findings=[
         reading('net_ride','借还净流出',departures-arrivals,'辆',13,'high'),

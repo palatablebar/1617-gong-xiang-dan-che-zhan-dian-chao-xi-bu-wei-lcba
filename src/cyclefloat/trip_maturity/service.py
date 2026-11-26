@@ -34,10 +34,13 @@ def bracket(source: Snapshot, name: str, lower: int, upper: int, known_until: in
 def split(tickets: tuple[Ticket, ...], windows: Windows) -> Vintage:
     early = snapshot(tickets, windows.train_end)
     mid = snapshot(tickets, windows.calibration_end)
+    cut = snapshot(tickets, windows.holdout_end)
     late = snapshot(tickets, windows.asof)
     train = bracket(early, '训练', 1, windows.train_end, windows.train_end)
     calibration = bracket(mid, '校准', windows.train_end, windows.calibration_end, windows.calibration_end)
-    holdout = bracket(late, '回放', windows.calibration_end, windows.holdout_end, windows.asof)
+    # 回放输入冻结在回放截止：截止后才到的修订不得改写当时的特征和预测。
+    # 结果标签仍可等到决策日再成熟（已知直到 asof 的回执）。
+    holdout = bracket(cut, '回放', windows.calibration_end, windows.holdout_end, windows.asof)
     live = tuple(item for item in late.for_phase('live') if item.day >= windows.holdout_end)
     assert_disjoint((train.evaluated, calibration.evaluated, holdout.evaluated, live))
     return Vintage(train, calibration, holdout, live, late)

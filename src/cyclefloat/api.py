@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 from os import getenv
+from threading import Lock
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -53,10 +54,25 @@ def application(feed: Path | None = None, directory: Path | None = None) -> Fast
         yield
 
     app = FastAPI(title=TITLE,version='1.0.0',description='当班单据、近窗回放和可追溯派工。',lifespan=onboard)
+    refresh_lock = Lock()
+
+    def current():
+        """读取最新单据。空桩等读数被改写后旧预览随之失效，须重算取得新摘要才能签发。"""
+        with refresh_lock:
+            try:
+                content = load_path(source_file)
+                if content != app.state.content:
+                    app.state.content = content
+                    app.state.default = preview(content,Scenario(DEFAULT_BUDGET))
+            except ValueError as error:
+                raise HTTPException(422,str(error)) from error
+            except OSError as error:
+                raise HTTPException(503,f'单据源暂不可读：{error}') from error
+        return app.state.content, app.state.default
 
     @app.get('/health',tags=['服务状态'])
     def health():
-        record = app.state.default
+        _,record = current()
         return {'service':TITLE,'status':'ok','readiness':record.state,'model':ALGORITHM,
                 'dataset_sha256':record.source,'historical_train':record.payload['model']['train_rows'],
                 'holdout_samples':record.payload['replay']['holdout']['count']}
@@ -64,14 +80,14 @@ def application(feed: Path | None = None, directory: Path | None = None) -> Fast
     @app.get('/api/decisions',tags=['处置单'])
     def cases(limit: int = Query(20,ge=1,le=200),offset: int = Query(0,ge=0),
               region: str | None = Query(None,max_length=28), status: Disposition | None = None):
-        plan = app.state.default
+        plan = current()[1]
         rows = [case for case in plan.payload['decisions']
                 if (region is None or case['region']==region) and (status is None or case['status']==status)]
         return {'id':plan.identifier,'total':len(rows),'offset':offset,'limit':limit,'items':rows[offset:offset+limit]}
 
     @app.get('/api/decisions/{key}',tags=['处置单'])
     def case_detail(key: str):
-        for case in app.state.default.payload['decisions']:
+        for case in current()[1].payload['decisions']:
             if case['key']==key:
                 return case
         raise HTTPException(404,'未找到当班单据')
@@ -79,13 +95,13 @@ def application(feed: Path | None = None, directory: Path | None = None) -> Fast
     @app.get('/api/snapshot',tags=['处置单'])
     def snapshot():
         state = latest(store)
-        baseline = app.state.default
+        baseline = current()[1]
         return {'id':baseline.identifier,'revision':state['revision'] if state else 0,'result':baseline.payload}
 
     @app.post('/api/scenario',tags=['处置单'])
     def what_if(body: WhatIf):
         try:
-            plan = preview(app.state.content,body.scenario())
+            plan = preview(current()[0],body.scenario())
         except ValueError as error:
             raise HTTPException(422,str(error)) from error
         head = latest(store)
@@ -94,27 +110,28 @@ def application(feed: Path | None = None, directory: Path | None = None) -> Fast
     @app.post('/api/compare',tags=['处置单'])
     def compare(body: Comparison):
         try:
-            return inspect_tradeoff(app.state.content,body.baseline.scenario(),body.proposal.scenario())
+            return inspect_tradeoff(current()[0],body.baseline.scenario(),body.proposal.scenario())
         except ValueError as error:
             raise HTTPException(422,str(error)) from error
 
     @app.get('/api/briefing',tags=['处置单'])
     def briefing():
-        current = app.state.default.payload
-        return {'work':current['business'],'coverage':current['coverage'],'visibility':current['visibility']}
+        current_plan = current()[1].payload
+        return {'work':current_plan['business'],'coverage':current_plan['coverage'],'visibility':current_plan['visibility']}
 
     @app.get('/api/replay',tags=['模型证据'])
     def replay():
-        plan = app.state.default.payload
+        plan = current()[1].payload
         return {'windows':plan['cohorts'],'summary':plan['replay'],'observed':plan['holdout_points']}
 
     @app.get('/api/model',tags=['模型证据'])
     def model():
-        return {'fit':app.state.default.payload['model'],'signals':app.state.default.payload['features']}
+        plan = current()[1].payload
+        return {'fit':plan['model'],'signals':plan['features']}
 
     @app.get('/api/drift',tags=['模型证据'])
     def drift_report():
-        return app.state.default.payload['drift']
+        return current()[1].payload['drift']
 
     @app.post('/api/feed/validate',tags=['数据接收'])
     async def feed_check(request: Request):
@@ -132,10 +149,13 @@ def application(feed: Path | None = None, directory: Path | None = None) -> Fast
     @app.post('/api/publish',tags=['归档'],status_code=201)
     def release(body: Release):
         try:
-            plan = preview(app.state.content,body.scenario.scenario())
+            # 签名前按最新读数重算；空桩等读数更新后，旧预览的摘要不再匹配，须重新预览。
+            plan = preview(current()[0],body.scenario.scenario())
             if body.id!=plan.identifier:
                 raise HTTPException(409,'预览摘要与待发布参数不一致')
             return publish(store,plan,body.expected_revision)
+        except HTTPException:
+            raise
         except StalePublication as error:
             raise HTTPException(409,{'reason':str(error),'expected':error.expected,'current':error.actual}) from error
         except PublicationBlocked as error:
@@ -157,7 +177,7 @@ def application(feed: Path | None = None, directory: Path | None = None) -> Fast
     @app.get('/api/manifest.csv',tags=['归档'])
     def current_manifest(identifier: str | None = None):
         if identifier is None:
-            payload = app.state.default.payload
+            payload = current()[1].payload
         else:
             fixed = from_archive(store,identifier)
             if fixed is None:
@@ -168,7 +188,7 @@ def application(feed: Path | None = None, directory: Path | None = None) -> Fast
     @app.post('/api/manifest.csv',tags=['归档'])
     def what_if_manifest(body: WhatIf):
         try:
-            plan = preview(app.state.content,body.scenario())
+            plan = preview(current()[0],body.scenario())
         except ValueError as error:
             raise HTTPException(422,str(error)) from error
         return csv_response(plan.payload)

@@ -11,6 +11,7 @@ from .tide_factors.service import fit, prepare_all, profile_evidence
 from .tide_factors.audit import compare_support
 from .station_neighbors.service import describe, estimate, explain, fit_model
 from .availability_eval.service import backcheck
+from .availability_eval.replay_benefit import benefit_for, cases
 from .trip_shift.service import drift
 from .trip_shift.coverage import confidence, missing_alignment
 from .reposition_plan.contracts import Candidate, Scenario
@@ -42,6 +43,7 @@ def prepare_batch(content: bytes, windows: Windows) -> PreparedBatch:
     fitted = fit_model(train,profile)
     replay = backcheck(fitted,calibration,holdout)
     shift = drift(train,incoming,replay)
+    pool = cases(replay.points,vintage.holdout.evaluated)
     items = []
     adjustment = replay.adjustment
     for item in incoming:
@@ -50,7 +52,9 @@ def prepare_batch(content: bytes, windows: Windows) -> PreparedBatch:
         sensitivity = explain(fitted,item,raw).contributions if raw is not None else ()
         interval = adjustment.interval(value) if value is not None and adjustment.native_scale else None
         plan = draft(item,value,adjustment.radius)
-        items.append(Candidate(plan,value,interval,sensitivity))
+        record = item.record
+        evidence = benefit_for(record.region,record.arrival,value,plan.units,pool)
+        items.append(Candidate(plan,value,interval,sensitivity,evidence))
     return PreparedBatch(feed,vintage,profile,fitted,replay,shift,tuple(items))
 
 

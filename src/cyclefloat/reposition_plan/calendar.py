@@ -42,12 +42,22 @@ class WindowBook:
 
 
 def packing_order(drafts: list, mode: str) -> list:
+    def evidence(row):
+        return getattr(row, 'evidence', None)
+
     def priority(row):
         draft = row.draft
         ticket = draft.signal.record
         deadline = ticket.arrival+ticket.window
+        urgency = deadline - min(100,draft.priority)*.8
         if mode == 'early_run':
-            return deadline - min(100,draft.priority)*.8, -draft.priority, ticket.key
+            # 默认按预测缺车优先，但先拿相近班次回放检验：补位减少的缺车须超过额外闲置，
+            # 该站才保留优先；否则退回更稳的站（预测离散度小者先），避免估高挤掉它。
+            note = evidence(row)
+            if note is not None and note.justifies():
+                return (0, urgency, -draft.priority, ticket.key)
+            stability = float('inf') if note is None else note.spread
+            return (1, stability, urgency, ticket.key)
         if mode == 'firm_first':
             return -draft.minimum, -draft.priority / max(1,draft.units), ticket.key
         if mode == 'stock_family':

@@ -1,5 +1,4 @@
 from csv import writer
-from dataclasses import asdict
 from hashlib import sha256
 from io import StringIO
 from json import dumps, loads
@@ -27,7 +26,8 @@ def decision_line(result: Booking) -> dict:
             'requested':candidate.draft.units,'minimum':candidate.draft.minimum,'units':result.assigned,
             'start':result.start,'end':result.end,'resource':candidate.draft.resource,
             'priority':round(candidate.draft.priority,3),'raw':readings,'features':signals,
-            'flags':list(item.flags),'missing':list(item.missing),'drivers':dict(candidate.explanations)}
+            'flags':list(item.flags),'missing':list(item.missing),'drivers':dict(candidate.explanations),
+            'replay': None if candidate.evidence is None else candidate.evidence.evidence()}
 
 
 def canonical(value) -> str:

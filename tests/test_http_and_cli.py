@@ -67,3 +67,27 @@ def test_import_and_json_pagination(source_bytes,tmp_path):
         key=cases['items'][1]['key']
         assert web.get(f'/api/decisions/{key}').json()==cases['items'][1]
         assert web.get('/api/decisions/missing').status_code==404
+
+
+def test_slot_reading_update_invalidates_old_preview(tmp_path):
+    from csv import DictReader,DictWriter
+    from io import StringIO
+    original=feed().read_text(encoding='utf-8-sig')
+    rows=list(DictReader(StringIO(original)))
+    target=next(row for row in rows if row['key']=='BIKE-D124-04')
+    target['slots']='20'
+    revised=StringIO()
+    writer=DictWriter(revised,rows[0].keys())
+    writer.writeheader()
+    writer.writerows(rows)
+    copy=tmp_path/'feed.csv'
+    copy.write_text(revised.getvalue(),encoding='utf-8')
+    with TestClient(application(copy,tmp_path/'state')) as web:
+        before=web.post('/api/scenario',json={}).json()
+        copy.write_text(original,encoding='utf-8')
+        after=web.post('/api/scenario',json={}).json()
+        assert before['id']!=after['id']
+        stale={'scenario':{},'id':after['id'],'expected_revision':after['revision']}
+        assert web.post('/api/publish',json=stale).status_code==201
+        old={'scenario':{},'id':before['id'],'expected_revision':0}
+        assert web.post('/api/publish',json=old).status_code==409
